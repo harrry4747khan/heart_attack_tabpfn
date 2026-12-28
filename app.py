@@ -96,7 +96,7 @@ st.markdown("""
         border-radius: 18px;
         padding: 1.25rem 1.4rem;
         text-align: center;
-        height: 100%;
+        min-height: 325px;
     }
     .note-box {
         background: rgba(30, 41, 59, 0.65);
@@ -147,18 +147,69 @@ def fuzzy_risk_index(model_score, age):
     a_old = triangular_mf(age, 58, 75, 120)
 
     r_low = max(min(p_low, a_young), min(p_low, a_mid), min(p_med, a_young))
-    r_med = max(min(p_low, a_old), min(p_med, a_mid), min(p_high, a_young))
-    r_high = max(min(p_med, a_old), min(p_high, a_mid), min(p_high, a_old))
+    r_med = max(min(p_low, a_old), min(p_med, a_mid))
+    r_high = max(min(p_high, a_young), min(p_med, a_old), min(p_high, a_mid), min(p_high, a_old))
 
     denom = r_low + r_med + r_high
-    index = (20 * r_low + 55 * r_med + 88 * r_high) / denom if denom > 0 else model_score * 100
+    raw_pct = model_score * 100.0
+    centroid = (20 * r_low + 55 * r_med + 88 * r_high) / denom if denom > 0 else raw_pct
+
+    # Blend 50% rule centroid + 50% age-adjusted score (no flat 20/55/88 outputs)
+    continuous_base = max(0.0, min(100.0, raw_pct + (age - 50) * 0.18))
+    index = max(0.0, min(100.0, 0.5 * centroid + 0.5 * continuous_base))
+
+    mu_strength = round(max(r_low, r_med, r_high), 2)
+    score_word = "Low" if model_score < 0.35 else ("Moderate" if model_score < 0.65 else "High")
+    age_word = "Young" if age < 40 else ("Middle" if age < 63 else "Older")
 
     if index < 38:
-        return round(index, 2), "Low Risk Tier", "#34d399"
+        tier, color = "Low Risk Tier", "#34d399"
     elif index < 68:
-        return round(index, 2), "Moderate Risk Tier", "#fbbf24"
+        tier, color = "Moderate Risk Tier", "#fbbf24"
     else:
-        return round(index, 2), "High Risk Tier", "#fb7185"
+        tier, color = "High Risk Tier", "#fb7185"
+
+    rule_text = f"IF {score_word} Score + {age_word} Age ({int(age)} yrs) → {tier.replace(' Tier', '')} (μ = {mu_strength:.2f})"
+    return round(index, 2), tier, color, rule_text
+
+
+def render_segmented_bar(score, color, rule_text):
+    pct = max(3.0, min(97.0, score))
+    tier_short = "Low Risk Tier" if score < 38 else ("Moderate Risk Tier" if score < 68 else "High Risk Tier")
+    # Keep floating badge inside card edges when score is very low (<15) or very high (>85)
+    badge_left = max(14.0, min(86.0, pct))
+    return (
+        f'<div style="margin:0.8rem 0.2rem 0.6rem 0.2rem;">'
+        f'  <div style="position:relative;height:52px;margin-bottom:4px;">'
+        f'    <div style="position:absolute;left:{badge_left:.1f}%;bottom:6px;transform:translateX(-50%);'
+        f'                background:rgba(15,23,42,0.95);border:1.5px solid {color};'
+        f'                border-radius:10px;padding:0.25rem 0.65rem;text-align:center;'
+        f'                box-shadow:0 0 14px {color}55;white-space:nowrap;">'
+        f'      <div style="font-size:1.05rem;font-weight:800;color:#f8fafc;line-height:1.1;">{score:.1f}%</div>'
+        f'    </div>'
+        f'    <div style="position:absolute;left:{pct:.1f}%;bottom:0;transform:translateX(-50%);'
+        f'                width:0;height:0;border-left:6px solid transparent;'
+        f'                border-right:6px solid transparent;border-top:7px solid {color};"></div>'
+        f'  </div>'
+        f'  <div style="position:relative;height:22px;border-radius:999px;display:flex;overflow:hidden;'
+        f'              border:1px solid rgba(148,163,184,0.28);background:#0f172a;">'
+        f'    <div style="width:38%;background:linear-gradient(90deg,#10b981,#34d399);opacity:0.88;"></div>'
+        f'    <div style="width:30%;background:linear-gradient(90deg,#f59e0b,#fbbf24);opacity:0.88;"></div>'
+        f'    <div style="width:32%;background:linear-gradient(90deg,#f43f5e,#fb7185);opacity:0.88;"></div>'
+        f'    <div style="position:absolute;left:{pct:.1f}%;top:50%;transform:translate(-50%,-50%);'
+        f'                width:18px;height:18px;border-radius:50%;background:#ffffff;'
+        f'                border:3px solid {color};box-shadow:0 0 12px {color};"></div>'
+        f'  </div>'
+        f'  <div style="display:flex;justify-content:space-between;font-size:0.74rem;color:#94a3b8;margin-top:0.4rem;">'
+        f'    <span style="color:#34d399;font-weight:600;">Low (0–37)</span>'
+        f'    <span style="color:#fbbf24;font-weight:600;">Moderate (38–67)</span>'
+        f'    <span style="color:#fb7185;font-weight:600;">High (68–100)</span>'
+        f'  </div>'
+        f'  <div style="display:inline-block;margin-top:0.85rem;padding:0.28rem 0.7rem;border-radius:999px;'
+        f'              font-size:0.74rem;color:#cbd5e1;background:rgba(148,163,184,0.14);'
+        f'              border:1px solid rgba(148,163,184,0.22);">{rule_text}</div>'
+        f'</div>'
+    )
 
 
 def render_svg_gauge(value, color, subtitle):
@@ -170,7 +221,7 @@ def render_svg_gauge(value, color, subtitle):
         f'<svg width="240" height="135" viewBox="0 0 220 125">'
         f'<path d="M 30 105 A 80 80 0 0 1 190 105" fill="none" stroke="rgba(148,163,184,0.22)" stroke-width="18" stroke-linecap="round"/>'
         f'<path d="M 30 105 A 80 80 0 0 1 190 105" fill="none" stroke="{color}" stroke-width="18" stroke-linecap="round" stroke-dasharray="{arc_len}" stroke-dashoffset="{offset:.1f}"/>'
-        f'<text x="110" y="87" text-anchor="middle" font-size="28" font-weight="800" fill="#f8fafc">{pct:.1f}</text>'
+        f'<text x="110" y="87" text-anchor="middle" font-size="28" font-weight="800" fill="#f8fafc">{pct:.1f}%</text>'
         f'<text x="110" y="108" text-anchor="middle" font-size="10.5" fill="#94a3b8" letter-spacing="1">{subtitle}</text>'
         f'</svg></div>'
     )
@@ -421,7 +472,7 @@ with tab_screen:
                     input_df = pd.DataFrame([current_inputs])[feature_cols].astype(float)
                     model_score = float(model.predict_proba(input_df)[0, 1])
                     pred = 1 if model_score >= 0.5 else 0
-                    fuzzy_index, risk_tier, fuzzy_color = fuzzy_risk_index(model_score, age)
+                    fuzzy_index, risk_tier, fuzzy_color, rule_text = fuzzy_risk_index(model_score, age)
 
                 st.session_state.last_result = {
                     "inputs": current_inputs,
@@ -430,6 +481,7 @@ with tab_screen:
                     "fuzzy_index": fuzzy_index,
                     "risk_tier": risk_tier,
                     "fuzzy_color": fuzzy_color,
+                    "rule_text": rule_text,
                 }
                 st.session_state.show_results = True
                 st.rerun()
@@ -468,7 +520,7 @@ with tab_screen:
         with g1:
             st.markdown(f"""
             <div class="indicator-card">
-              <div class="section-heading">Indicator 1 · TabPFN v2 Model Output</div>
+              <div class="section-heading">TabPFN v2 Model Output</div>
               {render_svg_gauge(ms * 100, ms_color, "MODEL OUTPUT (%)")}
               <div style="font-size:1.1rem;font-weight:700;color:{ms_color};">
                 Predicted Class: {'Disease Present (1)' if pred == 1 else 'No Disease (0)'}
@@ -481,10 +533,11 @@ with tab_screen:
             """, unsafe_allow_html=True)
 
         with g2:
+            rt_text = res.get("rule_text", "")
             st.markdown(f"""
             <div class="indicator-card">
-              <div class="section-heading">Indicator 2 · Fuzzy Inference Risk Index</div>
-              {render_svg_gauge(fi, fc, "FUZZY INDEX / 100")}
+              <div class="section-heading">Fuzzy Inference Risk Index</div>
+              {render_segmented_bar(fi, fc, rt_text)}
               <div style="font-size:1.1rem;font-weight:700;color:{fc};">{rt}</div>
               <p style="font-size:0.82rem;color:#94a3b8;margin-top:0.5rem;">
                 Rule-based composite index (0–100) combining the TabPFN score and patient age ({res['inputs']['age']} yrs).
