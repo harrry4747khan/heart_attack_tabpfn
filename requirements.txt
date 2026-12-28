@@ -1,0 +1,7 @@
+streamlit
+tabpfn
+torch
+scikit-learn
+pandas
+numpy
+ucimlrepo
