@@ -35,7 +35,8 @@ st.markdown("""
         max-width: 1200px;
     }
     footer { visibility: hidden; }
-
+    header[data-testid="stHeader"] { visibility: hidden; }
+    
     /* Sidebar styling */
     section[data-testid="stSidebar"] {
         background: linear-gradient(180deg, #0f172a 0%, #090d16 100%);
